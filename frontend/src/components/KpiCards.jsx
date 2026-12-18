@@ -1,5 +1,5 @@
 import React from 'react';
-import { Car, Truck, Bike, Activity, AlertTriangle, AlertCircle } from 'lucide-react';
+import { Car, Truck, Activity } from 'lucide-react';
 
 const KpiCard = ({ title, value, icon: Icon, color, subtitle }) => {
   return (

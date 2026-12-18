@@ -27,6 +27,7 @@ class TrafficRecord(db.Model):
         return {
             "id": self.id,
             "camera_id": self.camera_id,
+            "camera_name": self.camera.name if self.camera else f"Cam #{self.camera_id}",
             "timestamp": self.timestamp.isoformat() if self.timestamp else None,
             "total_vehicles": self.total_vehicles,
             "vehicles": {

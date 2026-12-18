@@ -14,3 +14,6 @@ numpy>=1.24
 pillow>=10.0
 requests>=2.31
 python-dotenv>=1.0
+gunicorn>=22.0
+gevent>=24.2
+gevent-websocket>=0.10.1

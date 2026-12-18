@@ -1,49 +1,74 @@
-import os
+import time
 import pymysql
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import create_engine, text
 from app.config import Config
 
 db = SQLAlchemy()
 
+
 def init_db(app):
     """
-    Initializes SQLAlchemy DB with fallback mechanisms if MySQL requires database creation or if SQLite fallback is enabled.
+    Initializes SQLAlchemy DB with optional retry for containerized MySQL startup
+    and SQLite fallback if enabled.
     """
     mysql_uri = Config.MYSQL_SQLALCHEMY_DATABASE_URI
     sqlite_uri = Config.SQLITE_SQLALCHEMY_DATABASE_URI
 
-    # Attempt to verify/create MySQL database if host is accessible
-    db_created = False
-    try:
-        connection = pymysql.connect(
-            host=Config.DB_HOST,
-            port=int(Config.DB_PORT),
-            user=Config.DB_USER,
-            password=Config.DB_PASSWORD,
-            autocommit=True
-        )
-        with connection.cursor() as cursor:
-            cursor.execute(f"CREATE DATABASE IF NOT EXISTS {Config.DB_NAME} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
-        connection.close()
-        app.config["SQLALCHEMY_DATABASE_URI"] = mysql_uri
-        db_created = True
-        print(f"[Database] Successfully connected to MySQL server and verified database '{Config.DB_NAME}'.")
-    except Exception as e:
-        print(f"[Database Warning] MySQL connection error: {e}")
+    retries = max(1, Config.DB_CONNECT_RETRIES)
+    connected = False
+    last_error = None
+
+    for attempt in range(1, retries + 1):
+        try:
+            connection = pymysql.connect(
+                host=Config.DB_HOST,
+                port=int(Config.DB_PORT),
+                user=Config.DB_USER,
+                password=Config.DB_PASSWORD,
+                connect_timeout=Config.DB_CONNECT_TIMEOUT,
+                autocommit=True,
+            )
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"CREATE DATABASE IF NOT EXISTS `{Config.DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+                )
+            connection.close()
+            app.config["SQLALCHEMY_DATABASE_URI"] = mysql_uri
+            connected = True
+            print(f"[Database] Connected to MySQL and verified database '{Config.DB_NAME}'.")
+            break
+        except Exception as e:
+            last_error = e
+            print(f"[Database Warning] Attempt {attempt}/{retries} failed: {e}")
+            if attempt < retries:
+                time.sleep(2)
+
+    if not connected:
         if Config.USE_SQLITE_FALLBACK:
             print("[Database] Switching to local SQLite database fallback for reliability.")
             app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_uri
         else:
-            raise e
+            raise last_error
 
     db.init_app(app)
 
     with app.app_context():
         # Import models so tables are registered
-        from app.models import user, camera, traffic_record, alert, detection_session
+        from app.models import user, camera, traffic_record, alert, detection_session, setting  # noqa: F401
         db.create_all()
         seed_initial_data()
+        _reset_stale_camera_statuses()
+
+
+def _reset_stale_camera_statuses():
+    """Reset any cameras left in PROCESSING state after an unclean shutdown."""
+    from app.models.camera import Camera, CameraStatus
+
+    stale = Camera.query.filter(Camera.status == CameraStatus.PROCESSING).all()
+    if stale:
+        for cam in stale:
+            cam.status = CameraStatus.OFFLINE
+        db.session.commit()
 
 def seed_initial_data():
     """Seed initial admin/operator users, default cameras, and sample historical records if tables are empty."""
@@ -151,3 +176,7 @@ def seed_initial_data():
         db.session.add_all([alert1, alert2])
         db.session.commit()
         print("[Database Seed] Seeded historical traffic analytics and sample alerts.")
+
+    # 4. Seed System Settings if empty
+    from app.models.setting import SystemSetting
+    SystemSetting.get_current()

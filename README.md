@@ -14,14 +14,30 @@ A production-quality real-time traffic monitoring system utilizing Deep Learning
 - **Historical Analytics**: View comprehensive historical data filtering by today, yesterday, 7 days, 30 days, or custom ranges.
 - **Authentication**: JWT-based Role-Based Access Control (Admin, Operator, Viewer).
 - **Fallback Mode**: Includes "Demo Video Mode" enabling full evaluation without a physical webcam.
+- **Interactive Camera Network Map**: Live Leaflet map displaying camera coordinates and online/offline status.
+- **Runtime Settings & CSV Export**: Persist YOLO confidence threshold, FPS limit, capacity, and alert hold time from the UI, and export traffic history to CSV.
 
 ## 🏛 Architecture
 
-- **Frontend**: React 19, Vite, Tailwind CSS v4, Recharts, Lucide Icons.
-- **Backend**: Python 3.x, Flask, Flask-SocketIO, OpenCV, Ultralytics (YOLOv8), PyTorch.
-- **Database**: MySQL 8.0 (using PyMySQL & SQLAlchemy). Automatically seeds the database if empty.
+- **Frontend**: React 19, Vite, Tailwind CSS v4, Recharts, Leaflet, Lucide Icons (served via Nginx in Docker).
+- **Backend**: Python 3.11, Flask, Flask-SocketIO, Gunicorn + Gevent, OpenCV, Ultralytics (YOLOv8), PyTorch.
+- **Database**: MySQL 8.0 (using PyMySQL & SQLAlchemy) with automatic schema initialization and seeding (plus SQLite fallback for local dev).
 
-## 🚀 Installation & Setup
+## 🐳 Docker Compose Deployment (Recommended)
+
+1. Copy `.env.example` to `.env` if you want to customize ports or secrets:
+   ```bash
+   cp .env.example .env
+   ```
+2. Build and start the full stack (MySQL + Flask/YOLOv8 + React/Nginx):
+   ```bash
+   docker compose up --build -d
+   ```
+3. Access the application:
+   - **Frontend Dashboard**: `http://localhost:3000`
+   - **Backend Health Check**: `http://localhost:5000/api/health`
+
+## 🚀 Local Development Setup
 
 ### 1. Database (MySQL)
 Ensure MySQL Server 8.0 is installed and running.

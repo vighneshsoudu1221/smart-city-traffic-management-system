@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { alertService, cameraService } from '../services/api';
 import { useSocket } from '../context/SocketContext';
+import { useAuth } from '../context/AuthContext';
 import { Bell, CheckCircle, Clock, MapPin, Filter } from 'lucide-react';
 
 const AlertsPage = () => {
@@ -10,44 +11,48 @@ const AlertsPage = () => {
   const [severityFilter, setSeverityFilter] = useState('');
   const [cameraFilter, setCameraFilter] = useState('');
   const { socket } = useSocket();
+  const { user } = useAuth();
+  const canResolve = user?.role === 'ADMIN' || user?.role === 'OPERATOR';
 
-  useEffect(() => {
-    fetchAlerts();
-    cameraService.getAll().then(res => setCameras(res.data.cameras)).catch(console.error);
+  const fetchAlerts = useCallback(async () => {
+    try {
+      const res = await alertService.getAll(statusFilter || null, severityFilter || null, cameraFilter || null);
+      setAlerts(res.data.alerts || []);
+    } catch (error) {
+      console.error('Failed to fetch alerts', error);
+    }
   }, [statusFilter, severityFilter, cameraFilter]);
 
   useEffect(() => {
-    if (socket) {
-      socket.on('alert_created', (alert) => {
-        setAlerts(prev => [alert, ...prev]);
-      });
-      socket.on('alert_updated', (updated) => {
-        setAlerts(prev => prev.map(a => a.id === updated.id ? updated : a));
-      });
-    }
+    fetchAlerts();
+    cameraService.getAll().then((res) => setCameras(res.data.cameras || [])).catch(console.error);
+  }, [fetchAlerts]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+
+    const handleAlertCreated = (alert) => {
+      setAlerts((prev) => [alert, ...prev]);
+    };
+    const handleAlertUpdated = (updated) => {
+      setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    };
+
+    socket.on('alert_created', handleAlertCreated);
+    socket.on('alert_updated', handleAlertUpdated);
+
     return () => {
-      if (socket) {
-        socket.off('alert_created');
-        socket.off('alert_updated');
-      }
+      socket.off('alert_created', handleAlertCreated);
+      socket.off('alert_updated', handleAlertUpdated);
     };
   }, [socket]);
-
-  const fetchAlerts = async () => {
-    try {
-      const res = await alertService.getAll(statusFilter || null, severityFilter || null, cameraFilter || null);
-      setAlerts(res.data.alerts);
-    } catch (error) {
-      console.error("Failed to fetch alerts", error);
-    }
-  };
 
   const handleResolve = async (id) => {
     try {
       await alertService.resolve(id);
-      setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'RESOLVED' } : a));
+      setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status: 'RESOLVED' } : a)));
     } catch (error) {
-      console.error("Failed to resolve alert", error);
+      console.error('Failed to resolve alert', error);
     }
   };
 
@@ -56,7 +61,7 @@ const AlertsPage = () => {
       await alertService.resolveAll();
       fetchAlerts();
     } catch (error) {
-      console.error("Failed to resolve all alerts", error);
+      console.error('Failed to resolve all alerts', error);
     }
   };
 
@@ -76,32 +81,52 @@ const AlertsPage = () => {
         <h1 className="text-2xl font-bold text-white flex items-center">
           <Bell className="mr-3 w-6 h-6 text-orange-500" /> Alerts Center
         </h1>
-        <button
-          onClick={handleResolveAll}
-          className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors flex items-center"
-        >
-          <CheckCircle className="w-4 h-4 mr-2" /> Resolve All Active
-        </button>
+        {canResolve && (
+          <button
+            onClick={handleResolveAll}
+            className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors flex items-center"
+          >
+            <CheckCircle className="w-4 h-4 mr-2" /> Resolve All Active
+          </button>
+        )}
       </div>
 
       {/* Filters */}
       <div className="flex items-center gap-4 flex-wrap">
-        <div className="flex items-center gap-2 text-gray-400 text-sm"><Filter className="w-4 h-4" /> Filters:</div>
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none">
+        <div className="flex items-center gap-2 text-gray-400 text-sm">
+          <Filter className="w-4 h-4" /> Filters:
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none"
+        >
           <option value="">All Status</option>
           <option value="ACTIVE">Active</option>
           <option value="RESOLVED">Resolved</option>
         </select>
-        <select value={severityFilter} onChange={e => setSeverityFilter(e.target.value)} className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none">
+        <select
+          value={severityFilter}
+          onChange={(e) => setSeverityFilter(e.target.value)}
+          className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none"
+        >
           <option value="">All Severity</option>
           <option value="CRITICAL">Critical</option>
           <option value="HIGH">High</option>
           <option value="MODERATE">Moderate</option>
           <option value="LOW">Low</option>
         </select>
-        <select value={cameraFilter} onChange={e => setCameraFilter(e.target.value)} className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none">
+        <select
+          value={cameraFilter}
+          onChange={(e) => setCameraFilter(e.target.value)}
+          className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none"
+        >
           <option value="">All Cameras</option>
-          {cameras.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {cameras.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -123,10 +148,12 @@ const AlertsPage = () => {
             <tbody className="divide-y divide-gray-700">
               {alerts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-10 text-center text-gray-500">No alerts found matching the selected filters.</td>
+                  <td colSpan={7} className="px-5 py-10 text-center text-gray-500">
+                    No alerts found matching the selected filters.
+                  </td>
                 </tr>
               ) : (
-                alerts.map(alert => (
+                alerts.map((alert) => (
                   <tr key={alert.id} className="hover:bg-gray-800/50 transition-colors">
                     <td className="px-5 py-4">
                       <span className={`px-2.5 py-1 rounded text-xs font-bold ${getSeverityBadge(alert.severity)}`}>
@@ -137,23 +164,30 @@ const AlertsPage = () => {
                     <td className="px-5 py-4">
                       <div className="flex flex-col">
                         <span className="text-white font-medium">{alert.camera_name}</span>
-                        <span className="text-xs text-gray-500 flex items-center mt-0.5"><MapPin className="w-3 h-3 mr-1" />{alert.location}</span>
+                        <span className="text-xs text-gray-500 flex items-center mt-0.5">
+                          <MapPin className="w-3 h-3 mr-1" />
+                          {alert.location}
+                        </span>
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-gray-300 max-w-xs truncate" title={alert.message}>{alert.message}</td>
+                    <td className="px-5 py-4 text-gray-300 max-w-xs truncate" title={alert.message}>
+                      {alert.message}
+                    </td>
                     <td className="px-5 py-4 text-gray-400 whitespace-nowrap flex items-center">
                       <Clock className="w-3 h-3 mr-1.5" />
                       {new Date(alert.timestamp).toLocaleString()}
                     </td>
                     <td className="px-5 py-4">
-                      <span className={`px-2 py-1 rounded text-xs font-bold ${
-                        alert.status === 'ACTIVE' ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'
-                      }`}>
+                      <span
+                        className={`px-2 py-1 rounded text-xs font-bold ${
+                          alert.status === 'ACTIVE' ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'
+                        }`}
+                      >
                         {alert.status}
                       </span>
                     </td>
                     <td className="px-5 py-4">
-                      {alert.status === 'ACTIVE' && (
+                      {alert.status === 'ACTIVE' && canResolve && (
                         <button
                           onClick={() => handleResolve(alert.id)}
                           className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-medium transition-colors"

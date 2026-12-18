@@ -2,7 +2,7 @@ import os
 import torch
 import numpy as np
 from ultralytics import YOLO
-from app.config import Config
+from app.config import Config, BACKEND_DIR
 
 # COCO Vehicle class IDs mapping
 VEHICLE_CLASS_MAP = {
@@ -22,8 +22,13 @@ class YoloDetector:
 
     def _load_model(self):
         try:
-            print(f"[YOLO] Loading model from '{self.model_path}'...")
-            self.model = YOLO(self.model_path)
+            model_path = self.model_path
+            if not os.path.isabs(model_path) and not os.path.exists(model_path):
+                candidate = os.path.join(BACKEND_DIR, model_path)
+                if os.path.exists(candidate):
+                    model_path = candidate
+            print(f"[YOLO] Loading model from '{model_path}'...")
+            self.model = YOLO(model_path)
             print("[YOLO] Model loaded successfully.")
         except Exception as e:
             print(f"[YOLO Error] Failed to load YOLO model: {e}")

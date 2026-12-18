@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { trafficService, cameraService } from '../services/api';
-import { History, Clock, Activity } from 'lucide-react';
+import { History, Clock, Download } from 'lucide-react';
 
 const TrafficHistory = () => {
   const [records, setRecords] = useState([]);
@@ -10,22 +10,38 @@ const TrafficHistory = () => {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    cameraService.getAll().then(res => setCameras(res.data.cameras)).catch(console.error);
+    cameraService.getAll().then((res) => setCameras(res.data.cameras || [])).catch(console.error);
   }, []);
 
-  useEffect(() => {
-    fetchHistory();
-  }, [cameraFilter, limit]);
-
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     setLoading(true);
     try {
       const res = await trafficService.getHistory(cameraFilter || null, limit);
-      setRecords(res.data.records);
+      setRecords(res.data.records || []);
     } catch (error) {
-      console.error("Failed to fetch history", error);
+      console.error('Failed to fetch history', error);
     } finally {
       setLoading(false);
+    }
+  }, [cameraFilter, limit]);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
+
+  const handleExportCsv = async () => {
+    try {
+      const res = await trafficService.exportCsv(cameraFilter || null, Math.max(limit, 500));
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'traffic_history.csv');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Failed to export CSV', error);
     }
   };
 
@@ -45,24 +61,34 @@ const TrafficHistory = () => {
         <h1 className="text-2xl font-bold text-white flex items-center">
           <History className="mr-3 w-6 h-6 text-blue-500" /> Traffic History
         </h1>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <select
             value={cameraFilter}
-            onChange={e => setCameraFilter(e.target.value)}
+            onChange={(e) => setCameraFilter(e.target.value)}
             className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none"
           >
             <option value="">All Cameras</option>
-            {cameras.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {cameras.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
           </select>
           <select
             value={limit}
-            onChange={e => setLimit(parseInt(e.target.value))}
+            onChange={(e) => setLimit(parseInt(e.target.value, 10))}
             className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm outline-none"
           >
             <option value={25}>Last 25</option>
             <option value={50}>Last 50</option>
             <option value={100}>Last 100</option>
           </select>
+          <button
+            onClick={handleExportCsv}
+            className="px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-white rounded-lg text-sm flex items-center gap-2 transition-colors"
+          >
+            <Download className="w-4 h-4" /> Export CSV
+          </button>
         </div>
       </div>
 
@@ -85,9 +111,17 @@ const TrafficHistory = () => {
             </thead>
             <tbody className="divide-y divide-gray-700">
               {loading ? (
-                <tr><td colSpan={10} className="px-5 py-10 text-center text-gray-500">Loading history...</td></tr>
+                <tr>
+                  <td colSpan={10} className="px-5 py-10 text-center text-gray-500">
+                    Loading history...
+                  </td>
+                </tr>
               ) : records.length === 0 ? (
-                <tr><td colSpan={10} className="px-5 py-10 text-center text-gray-500">No traffic records found. Start monitoring to generate history.</td></tr>
+                <tr>
+                  <td colSpan={10} className="px-5 py-10 text-center text-gray-500">
+                    No traffic records found. Start monitoring to generate history.
+                  </td>
+                </tr>
               ) : (
                 records.map((rec, i) => (
                   <tr key={rec.id || i} className="hover:bg-gray-800/50 transition-colors">
@@ -95,7 +129,9 @@ const TrafficHistory = () => {
                       <Clock className="w-3 h-3 mr-1.5 text-gray-500" />
                       {new Date(rec.timestamp).toLocaleString()}
                     </td>
-                    <td className="px-5 py-3 text-white font-medium">Cam #{rec.camera_id}</td>
+                    <td className="px-5 py-3 text-white font-medium">
+                      {rec.camera_name || `Cam #${rec.camera_id}`}
+                    </td>
                     <td className="px-5 py-3 text-white font-bold">{rec.total_vehicles}</td>
                     <td className="px-5 py-3 text-gray-300">{rec.cars}</td>
                     <td className="px-5 py-3 text-gray-300">{rec.motorcycles}</td>

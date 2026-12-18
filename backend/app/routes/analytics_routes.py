@@ -1,14 +1,16 @@
 from datetime import datetime, timedelta
 from flask import Blueprint, request, jsonify
+from sqlalchemy import func
 from app.models.traffic_record import TrafficRecord
 from app.models.alert import Alert
-from app.models.camera import Camera
 from app.database import db
-from sqlalchemy import func
+from app.utils.auth import token_required
 
 analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
 
+
 @analytics_bp.route("", methods=["GET"])
+@token_required
 def get_analytics():
     range_type = request.args.get("range", "7days").lower()
     camera_id = request.args.get("camera_id", type=int)
@@ -29,10 +31,12 @@ def get_analytics():
         try:
             start_time = datetime.fromisoformat(start_date_str)
             end_time = datetime.fromisoformat(end_date_str)
+            if len(end_date_str) == 10:
+                end_time = end_time.replace(hour=23, minute=59, second=59)
         except ValueError:
             start_time = now - timedelta(days=7)
             end_time = now
-    else:  # default 7days
+    else:
         start_time = now - timedelta(days=7)
         end_time = now
 
@@ -45,7 +49,7 @@ def get_analytics():
         func.sum(TrafficRecord.motorcycles),
         func.sum(TrafficRecord.buses),
         func.sum(TrafficRecord.trucks),
-        func.sum(TrafficRecord.bicycles)
+        func.sum(TrafficRecord.bicycles),
     ).filter(TrafficRecord.timestamp >= start_time, TrafficRecord.timestamp <= end_time)
 
     if camera_id:
@@ -53,34 +57,35 @@ def get_analytics():
 
     stats = query.first()
 
-    avg_vehicles = round(stats[0] or 0.0, 1)
-    max_vehicles = stats[1] or 0
-    avg_density = round(stats[2] or 0.0, 1)
-    max_density = round(stats[3] or 0.0, 1)
+    avg_vehicles = round(float(stats[0] or 0.0), 1)
+    max_vehicles = int(stats[1] or 0)
+    avg_density = round(float(stats[2] or 0.0), 1)
+    max_density = round(float(stats[3] or 0.0), 1)
 
     vehicle_distribution = {
-        "cars": stats[4] or 0,
-        "motorcycles": stats[5] or 0,
-        "buses": stats[6] or 0,
-        "trucks": stats[7] or 0,
-        "bicycles": stats[8] or 0
+        "cars": int(stats[4] or 0),
+        "motorcycles": int(stats[5] or 0),
+        "buses": int(stats[6] or 0),
+        "trucks": int(stats[7] or 0),
+        "bicycles": int(stats[8] or 0),
     }
 
-    # Congestion events count
-    congestion_events = Alert.query.filter(
+    alert_query = Alert.query.filter(
         Alert.timestamp >= start_time,
-        Alert.timestamp <= end_time
-    ).count()
+        Alert.timestamp <= end_time,
+    )
+    if camera_id:
+        alert_query = alert_query.filter(Alert.camera_id == camera_id)
+    congestion_events = alert_query.count()
 
-    # Hourly trend data for charts
     hourly_records = db.session.query(
         TrafficRecord.timestamp,
         TrafficRecord.total_vehicles,
         TrafficRecord.density,
-        TrafficRecord.congestion_level
+        TrafficRecord.congestion_level,
     ).filter(
         TrafficRecord.timestamp >= start_time,
-        TrafficRecord.timestamp <= end_time
+        TrafficRecord.timestamp <= end_time,
     )
     if camera_id:
         hourly_records = hourly_records.filter(TrafficRecord.camera_id == camera_id)
@@ -90,10 +95,9 @@ def get_analytics():
         "time": r[0].strftime("%m/%d %H:%M") if r[0] else "",
         "total_vehicles": r[1],
         "density": round(r[2], 1),
-        "congestion": r[3].value if hasattr(r[3], "value") else str(r[3])
+        "congestion": r[3].value if hasattr(r[3], "value") else str(r[3]),
     } for r in records_list]
 
-    # Find peak hour
     peak_record = max(records_list, key=lambda x: x[1]) if records_list else None
     peak_time_str = peak_record[0].strftime("%Y-%m-%d %H:%M") if peak_record and peak_record[0] else "N/A"
 
@@ -107,8 +111,8 @@ def get_analytics():
             "avg_density": avg_density,
             "max_density": max_density,
             "peak_traffic_time": peak_time_str,
-            "congestion_events": congestion_events
+            "congestion_events": congestion_events,
         },
         "vehicle_distribution": vehicle_distribution,
-        "chart_data": chart_data
+        "chart_data": chart_data,
     }), 200

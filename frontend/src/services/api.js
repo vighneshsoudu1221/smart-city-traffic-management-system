@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_URL = 'http://localhost:5000/api';
+const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 const api = axios.create({
   baseURL: API_URL,
@@ -17,10 +17,30 @@ api.interceptors.request.use(
     }
     return config;
   },
+  (error) => Promise.reject(error)
+);
+
+api.interceptors.response.use(
+  (response) => response,
   (error) => {
+    if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
+      localStorage.removeItem('token');
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
+    }
     return Promise.reject(error);
   }
 );
+
+export const getCameraStreamUrl = (cameraId, cacheKey = 0) => {
+  const token = localStorage.getItem('token') || '';
+  const base = API_URL.endsWith('/') ? API_URL.slice(0, -1) : API_URL;
+  const params = new URLSearchParams();
+  if (token) params.set('token', token);
+  if (cacheKey) params.set('t', String(cacheKey));
+  return `${base}/cameras/${cameraId}/stream?${params.toString()}`;
+};
 
 export const authService = {
   login: (email, password) => api.post('/auth/login', { email, password }),
@@ -46,6 +66,11 @@ export const trafficService = {
     if (cameraId) url += `&camera_id=${cameraId}`;
     return api.get(url);
   },
+  exportCsv: (cameraId = null, limit = 500) => {
+    let url = `/traffic/export?limit=${limit}`;
+    if (cameraId) url += `&camera_id=${cameraId}`;
+    return api.get(url, { responseType: 'blob' });
+  },
 };
 
 export const alertService = {
@@ -69,6 +94,11 @@ export const analyticsService = {
     if (endDate) params.append('end_date', endDate);
     return api.get(`/analytics?${params.toString()}`);
   },
+};
+
+export const settingsService = {
+  get: () => api.get('/settings'),
+  update: (data) => api.put('/settings', data),
 };
 
 export default api;

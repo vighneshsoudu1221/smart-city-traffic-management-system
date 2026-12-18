@@ -47,4 +47,5 @@ export const AuthProvider = ({ children }) => {
   );
 };
 
+// eslint-disable-next-line react/only-export-components
 export const useAuth = () => useContext(AuthContext);

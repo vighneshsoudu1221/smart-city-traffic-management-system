@@ -72,3 +72,14 @@ CREATE TABLE IF NOT EXISTS detection_sessions (
     peak_congestion ENUM('LOW', 'MODERATE', 'HIGH', 'CRITICAL') DEFAULT 'LOW',
     FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 6. System Settings Table
+CREATE TABLE IF NOT EXISTS system_settings (
+    id INT PRIMARY KEY,
+    confidence_threshold FLOAT NOT NULL DEFAULT 0.35,
+    processing_fps INT NOT NULL DEFAULT 15,
+    default_road_capacity INT NOT NULL DEFAULT 30,
+    congestion_alert_hold_time INT NOT NULL DEFAULT 10,
+    yolo_model_path VARCHAR(255) NOT NULL DEFAULT 'yolov8n.pt',
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
